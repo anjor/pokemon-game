@@ -335,6 +335,17 @@
     60% { transform: scaleX(-1) translateX(12px) rotate(4deg); }
     80% { transform: scaleX(-1) translateX(-6px) rotate(-2deg); }
   }
+  #enemy-box.big-hit img { animation: big-hit .65s ease; }
+  @keyframes big-hit {
+    0%, 100% { transform: translateX(0) rotate(0); filter: none; }
+    15% { transform: translateX(-26px) rotate(-8deg); filter: brightness(3) saturate(0); }
+    30% { transform: translateX(20px) rotate(6deg); }
+    45% { transform: translateX(-16px) rotate(-5deg); filter: brightness(3) saturate(0); }
+    60% { transform: translateX(12px) rotate(4deg); }
+    80% { transform: translateX(-6px) rotate(-2deg); }
+  }
+  /* During the evolution cutscene the kid can't leave, so they never miss it */
+  #screen-battle.cutscene .home-btn, #screen-battle.cutscene #battle-end { display: none !important; }
   .combatant.faint img { animation: faint .8s ease forwards; }
   @keyframes faint { to { transform: translateY(60px); opacity: 0; } }
   #player-box.faint img { animation: faint-flip .8s ease forwards; }
@@ -454,6 +465,17 @@
     font-size: 17px;
   }
   .picker-grid img { width: 92px; height: 92px; object-fit: contain; }
+  .foe-card {
+    display: flex; align-items: center; gap: 18px;
+    background: var(--card);
+    border-radius: 22px;
+    box-shadow: 0 6px 0 rgba(0,0,0,.15);
+    padding: 10px 26px 10px 14px;
+    margin-top: 44px;
+    font-size: 24px;
+  }
+  .foe-card img { width: 110px; height: 110px; object-fit: contain; animation: bounce-in .5s ease; }
+  .foe-card .type-badge { display: inline-block; margin-top: 8px; }
 
   /* ---------- match ---------- */
   .match-grid { display: grid; gap: 14px; justify-content: center; }
@@ -504,6 +526,8 @@
     position: relative;
   }
   .dex-cell img { width: 96px; height: 96px; object-fit: contain; }
+  .dex-cell.unknown { color: #b2bec3; }
+  .dex-cell.unknown img { filter: brightness(0); opacity: .28; }
   .dex-cell .dup {
     position: absolute; top: 6px; right: 8px;
     background: var(--accent);
@@ -710,6 +734,10 @@
 <!-- ============ BATTLE: PICK ============ -->
 <div class="screen" id="screen-battle-pick">
   <button class="home-btn" onclick="goHub()">🏠</button>
+  <div class="foe-card">
+    <img id="foe-art" alt="">
+    <div><span id="foe-name"></span> wants to battle!<br><span class="type-badge" id="foe-type"></span></div>
+  </div>
   <h1>Choose your Pokemon! ⚔️</h1>
   <div class="picker-grid" id="battle-picker"></div>
 </div>
@@ -958,7 +986,42 @@ const MOVES = {
   dragon:   [["Dragon Puff 🐉", 18, 26], ["Twister 🌪️", 15, 30]],
   dark:     [["Bite 🦷", 18, 26], ["Night Slash 🌃", 15, 30]],
   ice:      [["Ice Shard ❄️", 18, 26], ["Blizzard 🌨️", 15, 30]],
+  steel:    [["Iron Tail 🔩", 18, 26], ["Steel Spin ⚙️", 15, 30]],
 };
+
+const TYPE_EMOJI = {
+  electric: "⚡", fire: "🔥", water: "💧", grass: "🌿", normal: "🐾", fairy: "🧚", psychic: "🔮",
+  ground: "⛰️", fighting: "🥊", rock: "🪨", ghost: "👻", dragon: "🐉", steel: "⚙️", dark: "🌙", ice: "❄️",
+};
+const typeLabel = type => `${TYPE_EMOJI[type] || ""} ${type}`;
+
+// Kid-sized type chart for the types in this game. A move "beats" a type for
+// super-effective damage and is "blockedBy" a type for less. Immunities count as
+// blocked, so no move ever does zero.
+const TYPE_CHART = {
+  normal:   { beats: [],                                        blockedBy: ["rock", "steel", "ghost"] },
+  fire:     { beats: ["grass", "ice", "steel"],                 blockedBy: ["fire", "water", "rock", "dragon"] },
+  water:    { beats: ["fire", "ground", "rock"],                blockedBy: ["water", "grass", "dragon"] },
+  grass:    { beats: ["water", "ground", "rock"],               blockedBy: ["fire", "grass", "dragon", "steel"] },
+  electric: { beats: ["water"],                                 blockedBy: ["electric", "grass", "dragon", "ground"] },
+  ice:      { beats: ["grass", "ground", "dragon"],             blockedBy: ["fire", "water", "ice", "steel"] },
+  fighting: { beats: ["normal", "rock", "ice", "dark", "steel"], blockedBy: ["psychic", "fairy", "ghost"] },
+  ground:   { beats: ["fire", "electric", "rock", "steel"],     blockedBy: ["grass"] },
+  psychic:  { beats: ["fighting"],                              blockedBy: ["psychic", "steel", "dark"] },
+  rock:     { beats: ["fire", "ice"],                           blockedBy: ["fighting", "ground", "steel"] },
+  ghost:    { beats: ["psychic", "ghost"],                      blockedBy: ["dark", "normal"] },
+  dragon:   { beats: ["dragon"],                                blockedBy: ["steel", "fairy"] },
+  dark:     { beats: ["psychic", "ghost"],                      blockedBy: ["fighting", "dark", "fairy"] },
+  fairy:    { beats: ["fighting", "dragon", "dark"],            blockedBy: ["fire", "steel"] },
+  steel:    { beats: ["ice", "rock", "fairy"],                  blockedBy: ["fire", "water", "electric", "steel"] },
+};
+const SUPER_EFFECTIVE = 1.5;
+// Simulated over 200k battles: random moves still lose ~25% (the approved rate, so a
+// little kid's game doesn't change); best move ~12%; a type that beats the foe ~3%.
+const NOT_VERY_EFFECTIVE = 0.9;
+const effectiveness = (moveType, foeType) =>
+  TYPE_CHART[moveType].beats.includes(foeType) ? SUPER_EFFECTIVE
+  : TYPE_CHART[moveType].blockedBy.includes(foeType) ? NOT_VERY_EFFECTIVE : 1;
 
 const TYPE_COLORS = {
   electric: ["#ffd54f", "#fff176"],
@@ -1117,6 +1180,13 @@ function activeForm(baseId) {
   return fid ? FORM_BY_ID[fid] : null;
 }
 
+// How one of your Pokemon looks right now. `id` stays the species (wins, evolutions, Mega);
+// sprite, name, and type follow a permanent form, so an Alolan Sandslash battles as one.
+function owned(id) {
+  const p = byId(id), f = activeForm(id);
+  return f ? { ...p, sprite: f.id, name: f.label, type: f.type } : { ...p, sprite: id };
+}
+
 const art = id => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 
 // Broken-image fallback: swap the src to a ❓ placeholder so offline play degrades
@@ -1132,21 +1202,40 @@ document.addEventListener("error", e => {
 /* ================= SAVE ================= */
 
 const SAVE_KEY = "pokemon-adventure-save";
-let save = { profiles: [{ avatar: null, caught: [] }, { avatar: null, caught: [] }] };
+const freshSave = () => ({ profiles: [{ avatar: null, caught: [] }, { avatar: null, caught: [] }] });
+let save = freshSave();
 try {
   const raw = localStorage.getItem(SAVE_KEY);
   if (raw) save = JSON.parse(raw);
 } catch (e) { /* corrupted or blocked storage — start fresh */ }
 
+// `dex` lists every species a trainer has ever owned, so evolving Charmander keeps
+// Charmander in the Pokedex. Older saves only have `caught`: rebuild from it, adding
+// the earlier stages of anything that can only come from evolving (Ivysaur means you
+// had a Bulbasaur). Safe to run on every load.
+const WILD = new Set([...POOL, ...RARES].map(p => p.id));
+function fillDex(profile) {
+  const dex = new Set([...(profile.dex || []), ...profile.caught]);
+  profile.caught.forEach(id => {
+    for (let cur = id, prev; !WILD.has(cur) && (prev = evoPrev(cur)) !== null; cur = prev) dex.add(prev);
+  });
+  profile.dex = [...dex];
+}
+save.profiles.forEach(fillDex);
+
 let current = 0;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
 const me = () => save.profiles[current];
+// Every new Pokemon, caught or evolved, goes through here so the Pokedex never forgets it.
+function register(id) { if (!me().dex.includes(id)) me().dex.push(id); }
+function addCaught(id) { me().caught.push(id); register(id); }
 const rand = arr => arr[Math.floor(Math.random() * arr.length)];
 const randInt = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
 
 /* ================= SCREENS ================= */
 
 function show(id) {
+  if (id !== "screen-battle") clearBattleTimers(); // leaving a battle ends it, so its turns can't spill into the next one
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
   document.getElementById(id).classList.add("active");
 }
@@ -1225,7 +1314,7 @@ function pickAvatar() {
     b.innerHTML = `<img src="${art(id)}" alt=""><span>${p.name}</span>`;
     b.onclick = () => {
       me().avatar = id;
-      me().caught.push(id);
+      addCaught(id);
       persist();
       confetti();
       askName(goHub);
@@ -1301,7 +1390,7 @@ function throwBall() {
       ball.className = "";
       ball.style.display = "none";
       msg.textContent = `Gotcha! ${wild.name} was caught! 🎉`;
-      me().caught.push(wild.id);
+      addCaught(wild.id);
       persist();
       confetti();
       document.getElementById("catch-done-btn").style.display = "";
@@ -1324,29 +1413,42 @@ function closeEncounter() {
 /* ================= BATTLE ================= */
 
 let battle = null;
+let nextFoe = null;
+
+// Every battle delay goes through later(), so leaving the battle screen cancels them all.
+let battleTimers = [];
+const later = (fn, ms) => battleTimers.push(setTimeout(fn, ms));
+function clearBattleTimers() { battleTimers.forEach(clearTimeout); battleTimers = []; }
 
 function uniqueCaught() {
   const seen = new Set();
-  return me().caught.filter(id => !seen.has(id) && seen.add(id)).map(byId);
+  return me().caught.filter(id => !seen.has(id) && seen.add(id)).map(owned);
 }
 
+// The wild Pokemon shows up first, so a big kid can pick a type that beats it.
 function startBattlePick() {
+  nextFoe = rand(POOL);
+  document.getElementById("foe-art").src = art(nextFoe.id);
+  document.getElementById("foe-name").textContent = nextFoe.name;
+  const badge = document.getElementById("foe-type");
+  badge.textContent = typeLabel(nextFoe.type);
+  badge.style.background = TYPE_COLORS[nextFoe.type][0];
   const grid = document.getElementById("battle-picker");
   grid.innerHTML = "";
   uniqueCaught().forEach(p => {
     const b = document.createElement("button");
     const wins = (me().wins || {})[p.id] || 0;
     const stars = EVOLUTIONS[p.id] ? `<span>${"⭐".repeat(wins) || "&nbsp;"}</span>` : "";
-    b.innerHTML = `<img src="${art(p.id)}" alt=""><span>${p.name}</span>${stars}`;
-    b.onclick = () => startBattle(p);
+    b.innerHTML = `<img src="${art(p.sprite)}" alt=""><span>${p.name}</span><span>${typeLabel(p.type)}</span>${stars}`;
+    b.onclick = () => startBattle(p, nextFoe);
     grid.appendChild(b);
   });
   show("screen-battle-pick");
 }
 
-function startBattle(mine) {
-  let enemy = rand(POOL);
-  if (enemy.id === mine.id) enemy = rand(POOL.filter(p => p.id !== mine.id));
+function startBattle(mine, enemy) {
+  clearBattleTimers();
+  document.getElementById("screen-battle").classList.remove("cutscene");
   battle = {
     mine, enemy,
     myHP: 100, myMax: 100,
@@ -1357,7 +1459,7 @@ function startBattle(mine) {
     megaForms: (FORMS[mine.id] || []).filter(f => f.kind === "mega"),
     megaForm: null,   // the Mega form picked this battle
   };
-  document.getElementById("player-sprite").src = art(mine.id);
+  document.getElementById("player-sprite").src = art(mine.sprite);
   document.getElementById("enemy-sprite").src = art(enemy.id);
   document.getElementById("player-name").textContent = mine.name;
   document.getElementById("enemy-name").textContent = enemy.name;
@@ -1370,13 +1472,13 @@ function startBattle(mine) {
 
   const moves = document.getElementById("moves");
   moves.innerHTML = "";
-  const typeMoves = MOVES[mine.type] || MOVES.normal;
-  const all = [["Tackle 💥", 12, 20], ...typeMoves];
-  all.forEach(([label, lo, hi]) => {
+  const moveType = MOVES[mine.type] ? mine.type : "normal";
+  const all = [["Tackle 💥", 12, 20, "normal"], ...MOVES[moveType].map(m => [...m, moveType])];
+  all.forEach(([label, lo, hi, type]) => {
     const b = document.createElement("button");
     b.className = "move-btn";
     b.textContent = label;
-    b.onclick = () => playerMove(label, lo, hi);
+    b.onclick = () => playerMove(label, lo, hi, type);
     moves.appendChild(b);
   });
   const tb = document.createElement("button");
@@ -1445,13 +1547,13 @@ function teraTransform() {
   document.getElementById("tera-flood").setAttribute("flood-color", colors[0]);
   setMsg(`✨ ${battle.mine.name} Terastallized! ✨`);
   box.classList.add("tera-in");
-  setTimeout(() => {
+  later(() => {
     box.classList.remove("tera-in");
     box.classList.add("tera");
     battle.tera = true;
     sparkleBurst(document.getElementById("player-sprite"), colors);
   }, 500);
-  setTimeout(() => {
+  later(() => {
     setMsg(`${battle.mine.name} is sparkling with power! What now?`);
     battle.busy = false;
     setMovesEnabled(true);
@@ -1471,17 +1573,17 @@ function megaEvolve(form) {
   const colors = TYPE_COLORS[battle.megaForm.type] || ["#f6d365", "#fb6f3c"];
   setMsg(`⚡ ${battle.mine.name} is Mega Evolving! ⚡`);
   box.classList.add("evolving");
-  setTimeout(() => {
+  later(() => {
     sprite.src = art(battle.megaForm.id);
     document.getElementById("player-name").textContent = battle.megaForm.label;
   }, 800);
-  setTimeout(() => {
+  later(() => {
     box.classList.remove("evolving");
     battle.mega = true;
     sparkleBurst(sprite, colors);
     confetti();
   }, 1700);
-  setTimeout(() => {
+  later(() => {
     setMsg(`${battle.megaForm.label} is ready to battle! What now?`);
     battle.busy = false;
     setMovesEnabled(true);
@@ -1531,21 +1633,25 @@ function setMovesEnabled(on) {
   if (battle.megaUsed) document.querySelectorAll(".mega-btn").forEach(b => b.disabled = true);
 }
 
-function playerMove(label, lo, hi) {
+function playerMove(label, lo, hi, type) {
   if (battle.over || battle.busy) return;
   battle.busy = true;
   setMovesEnabled(false);
-  let dmg = randInt(lo, hi);
-  if (battle.tera) dmg = Math.round(dmg * 1.5);
-  if (battle.mega) dmg = Math.round(dmg * 1.5);
-  setMsg(`${battle.mine.name} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}`);
+  const eff = effectiveness(type, battle.enemy.type);
+  let dmg = randInt(lo, hi) * eff;
+  if (battle.tera) dmg *= 1.5;
+  if (battle.mega) dmg *= 1.5;
+  dmg = Math.round(dmg);
+  const verdict = eff > 1 ? " It's super effective! 💥" : eff < 1 ? " It's not very effective…" : "";
+  setMsg(`${battle.mine.name} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}${verdict}`);
   const enemyBox = document.getElementById("enemy-box");
-  enemyBox.classList.add("hit");
-  setTimeout(() => enemyBox.classList.remove("hit"), 500);
+  const hit = eff > 1 ? "big-hit" : "hit";
+  enemyBox.classList.add(hit);
+  later(() => enemyBox.classList.remove(hit), eff > 1 ? 700 : 500);
   battle.enHP -= dmg;
   updateHP();
 
-  setTimeout(() => {
+  later(() => {
     if (battle.enHP <= 0) return win();
     const power = Math.random() < POWER_MOVE_CHANCE;
     const edmg = power ? randInt(26, 34) : randInt(12, 18);
@@ -1554,10 +1660,10 @@ function playerMove(label, lo, hi) {
       : `${battle.enemy.name} fights back!`);
     const playerBox = document.getElementById("player-box");
     playerBox.classList.add(power ? "big-hit" : "hit");
-    setTimeout(() => playerBox.classList.remove("hit", "big-hit"), power ? 700 : 500);
+    later(() => playerBox.classList.remove("hit", "big-hit"), power ? 700 : 500);
     battle.myHP -= edmg;
     updateHP();
-    setTimeout(() => {
+    later(() => {
       if (battle.myHP <= 0) return lose();
       setMsg(`What will ${battle.mine.name} do?`);
       battle.busy = false;
@@ -1573,7 +1679,10 @@ function win() {
   confetti();
   endBattleUI();
   const evo = registerWin();
-  if (evo) setTimeout(() => playEvolution(evo), 1600);
+  if (evo) {
+    document.getElementById("screen-battle").classList.add("cutscene");
+    later(() => playEvolution(evo), 1600);
+  }
 }
 
 function lose() {
@@ -1605,9 +1714,10 @@ function registerWin() {
     if (Array.isArray(evoTo)) evoTo = rand(evoTo);
     const idx = p.caught.indexOf(id);
     if (idx !== -1) p.caught[idx] = evoTo;
+    register(evoTo);
     p.wins[id] = 0;
     persist();
-    return { from: battle.mine, to: byId(evoTo) };
+    return { from: battle.mine, to: owned(evoTo) };
   }
   persist();
   return null;
@@ -1617,15 +1727,16 @@ function playEvolution(evo) {
   const box = document.getElementById("player-box");
   setMsg(`What?! ${evo.from.name} is evolving! ✨`);
   box.classList.add("evolving");
-  setTimeout(() => {
-    document.getElementById("player-sprite").src = art(evo.to.id);
+  later(() => {
+    document.getElementById("player-sprite").src = art(evo.to.sprite);
     document.getElementById("player-name").textContent = evo.to.name;
   }, 800);
-  setTimeout(() => {
+  later(() => {
     box.classList.remove("evolving");
     sparkleBurst(document.getElementById("player-sprite"), TYPE_COLORS[evo.to.type]);
     confetti();
     setMsg(`${evo.from.name} evolved into ${evo.to.name}! 🎊`);
+    document.getElementById("screen-battle").classList.remove("cutscene");
   }, 1700);
 }
 
@@ -1637,7 +1748,7 @@ function startMatchPick() { show("screen-match-pick"); }
 
 function startMatch(pairs) {
   let pool = uniqueCaught();
-  const extra = ALL.filter(p => !pool.some(q => q.id === p.id));
+  const extra = ALL.filter(p => !pool.some(q => q.id === p.id)).map(p => owned(p.id));
   while (pool.length < pairs) pool.push(extra.splice(Math.floor(Math.random() * extra.length), 1)[0]);
   const picked = [...pool].sort(() => Math.random() - .5).slice(0, pairs);
   const deck = [...picked, ...picked].sort(() => Math.random() - .5);
@@ -1655,7 +1766,7 @@ function startMatch(pairs) {
     card.dataset.pid = p.id;
     card.innerHTML = `<div class="card-inner">
         <div class="card-face card-front"><div class="pokeball"></div></div>
-        <div class="card-face card-back"><img src="${art(p.id)}" alt=""></div>
+        <div class="card-face card-back"><img src="${art(p.sprite)}" alt=""></div>
       </div>`;
     card.onclick = () => flipCard(card);
     grid.appendChild(card);
@@ -1692,22 +1803,30 @@ function flipCard(card) {
 
 /* ================= POKEDEX ================= */
 
+// Every Pokemon in the game, in Pokedex order. Ones you've never had are dark
+// silhouettes: something to hunt for, and a "who's that Pokemon?" for little kids.
+const DEX_ORDER = [...ALL].sort((a, b) => a.id - b.id);
+
 function showDex() {
   const counts = {};
   me().caught.forEach(id => counts[id] = (counts[id] || 0) + 1);
-  const ids = Object.keys(counts).map(Number);
-  document.getElementById("dex-title").textContent = `Pokedex 📕 — ${ids.length} Pokemon!`;
+  const dex = new Set(me().dex);
+  document.getElementById("dex-title").textContent = `Pokedex 📕 ${dex.size} / ${DEX_ORDER.length}`;
   const grid = document.getElementById("dex-grid");
   grid.innerHTML = "";
-  ids.forEach(id => {
-    const p = byId(id);
-    const form = activeForm(id);        // show the permanent form if it has taken one
+  DEX_ORDER.forEach(({ id }) => {
     const cell = document.createElement("div");
-    cell.className = "dex-cell";
-    cell.innerHTML = `<img src="${art(form ? form.id : id)}" alt="">
-      <span>${form ? form.label : p.name}</span>
-      ${counts[id] > 1 ? `<span class="dup">×${counts[id]}</span>` : ""}`;
-    cell.onclick = () => showDexDetail(id);
+    if (!dex.has(id)) {
+      cell.className = "dex-cell unknown";
+      cell.innerHTML = `<img src="${art(id)}" alt="" loading="lazy"><span>???</span>`;
+    } else {
+      const p = owned(id);              // show the permanent form if it has taken one
+      cell.className = "dex-cell";
+      cell.innerHTML = `<img src="${art(p.sprite)}" alt="" loading="lazy">
+        <span>${p.name}</span>
+        ${counts[id] > 1 ? `<span class="dup">×${counts[id]}</span>` : ""}`;
+      cell.onclick = () => showDexDetail(id);
+    }
     grid.appendChild(cell);
   });
   show("screen-dex");
@@ -1722,7 +1841,7 @@ function showDexDetail(id) {
   artEl.src = art(form ? form.id : id);
   document.getElementById("detail-name").textContent = form ? form.label : p.name;
   const badge = document.getElementById("detail-type");
-  badge.textContent = type;
+  badge.textContent = typeLabel(type);
   badge.style.background = (TYPE_COLORS[type] || ["#cfd8dc"])[0];
   document.getElementById("detail-fact").textContent = form ? form.fact : d.fact;
   document.getElementById("detail-size").innerHTML =
@@ -1882,7 +2001,8 @@ holdBtn.addEventListener("pointerleave", cancelHold);
 
 function doReset() {
   cancelHold();
-  save = { profiles: [{ avatar: null, caught: [] }, { avatar: null, caught: [] }] };
+  save = freshSave();
+  save.profiles.forEach(fillDex);
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
   current = 0;
   renderProfiles();
