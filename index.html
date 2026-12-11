@@ -599,7 +599,7 @@
 <body>
 
 <!-- Terastallize crystal filter, applied to the player's sprite while it's Tera.
-     It tints the Pokemon toward its type color, lays faceted crystal shading over
+     It recolors the Pokemon in its type color, lays faceted crystal shading over
      its body only, and sweeps a shine across it. Facet art is generated in JS. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="tera-crystal" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB"
@@ -608,11 +608,21 @@
     <feComponentTransfer in="SourceAlpha" result="body">
       <feFuncA type="linear" slope="5" intercept="-4"/>
     </feComponentTransfer>
-    <!-- tint toward the Tera type color but keep some of the Pokemon's own colors -->
+    <!-- recolor the body in the Tera type color: its shading maps dark -> type color -> white,
+         so even a Pokemon far from its type color (red Magikarp, Water) turns clearly blue -->
+    <feColorMatrix in="SourceGraphic" type="saturate" values="0" result="grayRaw"/>
+    <!-- squeeze the shading toward mid-gray so bright Pokemon don't wash out to white -->
+    <feComponentTransfer in="grayRaw" result="gray">
+      <feFuncR type="linear" slope="0.6" intercept="0.12"/>
+      <feFuncG type="linear" slope="0.6" intercept="0.12"/>
+      <feFuncB type="linear" slope="0.6" intercept="0.12"/>
+    </feComponentTransfer>
     <feFlood id="tera-flood" flood-color="#7df9ff" result="flood"/>
-    <feComposite in="flood" in2="body" operator="in" result="tintMask"/>
-    <feBlend in="tintMask" in2="SourceGraphic" mode="color" result="colored"/>
-    <feComposite in="colored" in2="SourceGraphic" operator="arithmetic" k2="0.5" k3="0.5" result="tinted"/>
+    <feBlend in="flood" in2="gray" mode="overlay" result="recolor"/>
+    <feComposite in="recolor" in2="body" operator="in" result="recolorBody"/>
+    <feComposite in="recolorBody" in2="SourceGraphic" operator="over" result="colored"/>
+    <!-- keep a hint of the Pokemon's own colors -->
+    <feComposite in="colored" in2="SourceGraphic" operator="arithmetic" k2="0.9" k3="0.1" result="tinted"/>
     <!-- faceted gem shading -->
     <feImage id="tera-facets" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="facetsRaw"/>
     <feComposite in="facetsRaw" in2="body" operator="in" result="facets"/>
@@ -1386,7 +1396,8 @@ function startBattle(mine) {
 }
 
 // Paint the Tera filter's images: a jittered low-poly triangle mesh in grays
-// (light facets brighten, dark ones shade) and a soft diagonal band of light.
+// centered on mid-gray, so facets shade both ways and keep the type color,
+// and a soft diagonal band of light.
 (function buildTeraArt() {
   const n = 7, pts = [];
   for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++) {
@@ -1400,7 +1411,7 @@ function startBattle(mine) {
     const a = pt(r, c), b = pt(r, c + 1), d = pt(r + 1, c), e = pt(r + 1, c + 1);
     const pair = (r + c) % 2 ? [[a, b, e], [a, e, d]] : [[a, b, d], [b, e, d]];
     pair.forEach(t => {
-      const v = Math.round(105 + Math.random() * 140);
+      const v = Math.round(70 + Math.random() * 130);
       tris += `<polygon points="${t.join(" ")}" fill="rgb(${v},${v},${v})"/>`;
     });
   }
