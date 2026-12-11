@@ -338,6 +338,25 @@
   .combatant.faint img { animation: faint .8s ease forwards; }
   @keyframes faint { to { transform: translateY(60px); opacity: 0; } }
   #player-box.faint img { animation: faint-flip .8s ease forwards; }
+
+  /* Gigantamax in battle: the sprite grows and a red Dynamax glow pulses behind it.
+     isolation keeps the glow behind the sprite but above the stage background. */
+  #player-box.gmax { isolation: isolate; }
+  #player-box.gmax img { width: 180px; height: 180px; }
+  #player-box.gmax::before {
+    content: "";
+    position: absolute;
+    top: -14px; left: 50%;
+    width: 208px; height: 208px; margin-left: -104px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,23,68,.6) 0%, rgba(255,64,129,.3) 45%, transparent 70%);
+    z-index: -1;
+    animation: gmax-pulse 1.3s ease-in-out infinite alternate;
+  }
+  @keyframes gmax-pulse {
+    from { transform: scale(.88); opacity: .7; }
+    to   { transform: scale(1.08); opacity: 1; }
+  }
   @keyframes faint-flip { to { transform: scaleX(-1) translateY(60px); opacity: 0; } }
 
   /* Terastallization: the sprite turns to faceted crystal (SVG filter #tera-crystal)
@@ -958,6 +977,7 @@ const MOVES = {
   dragon:   [["Dragon Puff 🐉", 18, 26], ["Twister 🌪️", 15, 30]],
   dark:     [["Bite 🦷", 18, 26], ["Night Slash 🌃", 15, 30]],
   ice:      [["Ice Shard ❄️", 18, 26], ["Blizzard 🌨️", 15, 30]],
+  steel:    [["Metal Claw 🔩", 18, 26], ["Iron Tail ⚙️", 15, 30]],
 };
 
 const TYPE_COLORS = {
@@ -1115,6 +1135,14 @@ const isPermanentForm = kind => kind === "regional" || kind === "gmax";
 function activeForm(baseId) {
   const fid = me().forms && me().forms[baseId];
   return fid ? FORM_BY_ID[fid] : null;
+}
+
+// How a caught Pokemon looks right now: its permanent form's sprite, name and type,
+// or its own if it hasn't taken one. Battles use this so a transformed Pokemon fights as itself.
+function currentLook(p) {
+  const form = activeForm(p.id);
+  return form ? { id: form.id, name: form.label, type: form.type, kind: form.kind }
+              : { id: p.id, name: p.name, type: p.type, kind: null };
 }
 
 const art = id => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
@@ -1337,7 +1365,8 @@ function startBattlePick() {
     const b = document.createElement("button");
     const wins = (me().wins || {})[p.id] || 0;
     const stars = EVOLUTIONS[p.id] ? `<span>${"⭐".repeat(wins) || "&nbsp;"}</span>` : "";
-    b.innerHTML = `<img src="${art(p.id)}" alt=""><span>${p.name}</span>${stars}`;
+    const look = currentLook(p);
+    b.innerHTML = `<img src="${art(look.id)}" alt=""><span>${look.name}</span>${stars}`;
     b.onclick = () => startBattle(p);
     grid.appendChild(b);
   });
@@ -1347,8 +1376,10 @@ function startBattlePick() {
 function startBattle(mine) {
   let enemy = rand(POOL);
   if (enemy.id === mine.id) enemy = rand(POOL.filter(p => p.id !== mine.id));
+  const look = currentLook(mine);   // a regional / Gigantamax Pokemon battles in that form
   battle = {
-    mine, enemy,
+    mine, enemy, look,
+    myName: look.name,   // changes if it Mega Evolves mid-battle
     myHP: 100, myMax: 100,
     enHP: 100, enMax: 100,
     over: false, busy: false,
@@ -1357,20 +1388,20 @@ function startBattle(mine) {
     megaForms: (FORMS[mine.id] || []).filter(f => f.kind === "mega"),
     megaForm: null,   // the Mega form picked this battle
   };
-  document.getElementById("player-sprite").src = art(mine.id);
+  document.getElementById("player-sprite").src = art(look.id);
   document.getElementById("enemy-sprite").src = art(enemy.id);
-  document.getElementById("player-name").textContent = mine.name;
+  document.getElementById("player-name").textContent = look.name;
   document.getElementById("enemy-name").textContent = enemy.name;
-  document.getElementById("player-box").className = "combatant";
+  document.getElementById("player-box").className = "combatant" + (look.kind === "gmax" ? " gmax" : "");
   document.getElementById("enemy-box").className = "combatant";
   document.getElementById("battle-end").style.display = "none";
   document.getElementById("moves").style.display = "";
   updateHP();
-  setMsg(`What will ${mine.name} do?`);
+  setMsg(`What will ${look.name} do?`);
 
   const moves = document.getElementById("moves");
   moves.innerHTML = "";
-  const typeMoves = MOVES[mine.type] || MOVES.normal;
+  const typeMoves = MOVES[look.type] || MOVES.normal;
   const all = [["Tackle 💥", 12, 20], ...typeMoves];
   all.forEach(([label, lo, hi]) => {
     const b = document.createElement("button");
@@ -1439,11 +1470,11 @@ function teraTransform() {
   battle.busy = true;
   setMovesEnabled(false);
   const box = document.getElementById("player-box");
-  const colors = TYPE_COLORS[battle.mine.type] || ["#7df9ff", "#b388ff"];
+  const colors = TYPE_COLORS[battle.look.type] || ["#7df9ff", "#b388ff"];
   box.style.setProperty("--tera-color", colors[0]);
   box.style.setProperty("--tera-color2", colors[1]);
   document.getElementById("tera-flood").setAttribute("flood-color", colors[0]);
-  setMsg(`✨ ${battle.mine.name} Terastallized! ✨`);
+  setMsg(`✨ ${battle.myName} Terastallized! ✨`);
   box.classList.add("tera-in");
   setTimeout(() => {
     box.classList.remove("tera-in");
@@ -1452,7 +1483,7 @@ function teraTransform() {
     sparkleBurst(document.getElementById("player-sprite"), colors);
   }, 500);
   setTimeout(() => {
-    setMsg(`${battle.mine.name} is sparkling with power! What now?`);
+    setMsg(`${battle.myName} is sparkling with power! What now?`);
     battle.busy = false;
     setMovesEnabled(true);
   }, 1700);
@@ -1469,9 +1500,11 @@ function megaEvolve(form) {
   const box = document.getElementById("player-box");
   const sprite = document.getElementById("player-sprite");
   const colors = TYPE_COLORS[battle.megaForm.type] || ["#f6d365", "#fb6f3c"];
-  setMsg(`⚡ ${battle.mine.name} is Mega Evolving! ⚡`);
+  setMsg(`⚡ ${battle.myName} is Mega Evolving! ⚡`);
   box.classList.add("evolving");
   setTimeout(() => {
+    box.classList.remove("gmax");   // the Mega form takes over from Gigantamax
+    battle.myName = battle.megaForm.label;
     sprite.src = art(battle.megaForm.id);
     document.getElementById("player-name").textContent = battle.megaForm.label;
   }, 800);
@@ -1538,7 +1571,7 @@ function playerMove(label, lo, hi) {
   let dmg = randInt(lo, hi);
   if (battle.tera) dmg = Math.round(dmg * 1.5);
   if (battle.mega) dmg = Math.round(dmg * 1.5);
-  setMsg(`${battle.mine.name} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}`);
+  setMsg(`${battle.myName} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}`);
   const enemyBox = document.getElementById("enemy-box");
   enemyBox.classList.add("hit");
   setTimeout(() => enemyBox.classList.remove("hit"), 500);
@@ -1559,7 +1592,7 @@ function playerMove(label, lo, hi) {
     updateHP();
     setTimeout(() => {
       if (battle.myHP <= 0) return lose();
-      setMsg(`What will ${battle.mine.name} do?`);
+      setMsg(`What will ${battle.myName} do?`);
       battle.busy = false;
       setMovesEnabled(true);
     }, 900);
@@ -1579,7 +1612,7 @@ function win() {
 function lose() {
   battle.over = true;
   document.getElementById("player-box").classList.add("faint");
-  setMsg(`Great try! ${battle.mine.name} needs a rest. 💤`);
+  setMsg(`Great try! ${battle.myName} needs a rest. 💤`);
   endBattleUI();
 }
 
@@ -1606,8 +1639,11 @@ function registerWin() {
     const idx = p.caught.indexOf(id);
     if (idx !== -1) p.caught[idx] = evoTo;
     p.wins[id] = 0;
+    // A Gigantamax Pokemon leaves that form behind when it evolves, so a
+    // newly caught one starts in its normal shape.
+    if (p.forms && !p.caught.includes(id)) delete p.forms[id];
     persist();
-    return { from: battle.mine, to: byId(evoTo) };
+    return { from: battle.mine, fromName: battle.myName, to: byId(evoTo) };
   }
   persist();
   return null;
@@ -1615,9 +1651,10 @@ function registerWin() {
 
 function playEvolution(evo) {
   const box = document.getElementById("player-box");
-  setMsg(`What?! ${evo.from.name} is evolving! ✨`);
+  setMsg(`What?! ${evo.fromName} is evolving! ✨`);
   box.classList.add("evolving");
   setTimeout(() => {
+    box.classList.remove("gmax");
     document.getElementById("player-sprite").src = art(evo.to.id);
     document.getElementById("player-name").textContent = evo.to.name;
   }, 800);
@@ -1625,7 +1662,7 @@ function playEvolution(evo) {
     box.classList.remove("evolving");
     sparkleBurst(document.getElementById("player-sprite"), TYPE_COLORS[evo.to.type]);
     confetti();
-    setMsg(`${evo.from.name} evolved into ${evo.to.name}! 🎊`);
+    setMsg(`${evo.fromName} evolved into ${evo.to.name}! 🎊`);
   }, 1700);
 }
 

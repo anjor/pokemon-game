@@ -23,6 +23,8 @@ self-contained HTML file, no install, no build step.
 - **Pokedex** 📕 — everything you've caught, with duplicate badges. Tap a Pokemon for its type, a fun fact, its real size, and its evolution chain. Some
   favorites have special-form chips — tap to watch them **Mega Evolve** ⚡,
   **Gigantamax** 🔴, or show off an **Alolan/Galarian** regional form 🗺️.
+  Gigantamax and regional forms stick, and the Pokemon battles in that form.
+  A Gigantamax Pokemon looks bigger in battle, with a red glow.
 
 Designed so a 4-year-old can navigate alone: big picture buttons, minimal
 reading, and a reset that requires holding a button for 3 seconds behind a
