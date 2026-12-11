@@ -1073,7 +1073,7 @@ const DEX_INFO = {
 
 // Special forms shown in the Pokedex: base id -> [{ id (sprite), label, kind, type, fact }].
 // kind ("mega"|"gmax"|"regional") sets the chip's emoji; type recolors the transform sparkle.
-// These are showcase-only — you tap to watch a caught Pokemon transform; they don't battle.
+// Tap a chip to watch a caught Pokemon transform. Mega forms can also be used in battle.
 const FORMS = {
   3:   [{ id: 10033, label: "Mega Venusaur",       kind: "mega", type: "grass",    fact: "Its enormous flower blooms with dazzling power!" },
         { id: 10195, label: "Gigantamax Venusaur", kind: "gmax", type: "grass",    fact: "As tall as a castle, with a jungle growing on its back!" }],
@@ -1082,12 +1082,14 @@ const FORMS = {
         { id: 10196, label: "Gigantamax Charizard",kind: "gmax", type: "fire",     fact: "A giant with a whole ring of fire around its wings!" }],
   9:   [{ id: 10036, label: "Mega Blastoise",      kind: "mega", type: "water",    fact: "One gigantic water cannon blasts like a fire hose!" },
         { id: 10197, label: "Gigantamax Blastoise",kind: "gmax", type: "water",    fact: "A titan bristling with dozens of thundering cannons!" }],
+  18:  [{ id: 10073, label: "Mega Pidgeot",        kind: "mega", type: "normal",   fact: "Its crest feathers grow super long, and it flies faster than a jet!" }],
   25:  [{ id: 10199, label: "Gigantamax Pikachu",  kind: "gmax", type: "electric", fact: "It grows huge and zaps like a giant thundercloud!" }],
   65:  [{ id: 10037, label: "Mega Alakazam",       kind: "mega", type: "psychic",  fact: "Its brainpower explodes — it can read any mind!" }],
   68:  [{ id: 10201, label: "Gigantamax Machamp",  kind: "gmax", type: "fighting", fact: "Four giant arms that can punch through a mountain!" }],
   94:  [{ id: 10038, label: "Mega Gengar",         kind: "mega", type: "ghost",    fact: "It sinks into the ground to play the spookiest tricks!" },
         { id: 10202, label: "Gigantamax Gengar",   kind: "gmax", type: "ghost",    fact: "A giant mouth to another world — don't peek inside!" }],
   130: [{ id: 10041, label: "Mega Gyarados",       kind: "mega", type: "water",    fact: "A raging sea serpent covered in armored fins!" }],
+  208: [{ id: 10072, label: "Mega Steelix",        kind: "mega", type: "steel",    fact: "Sparkly crystals burst out of its steel body!" }],
   131: [{ id: 10204, label: "Gigantamax Lapras",   kind: "gmax", type: "water",    fact: "It ferries whole crowds across the sea on a giant icy ring!" }],
   133: [{ id: 10205, label: "Gigantamax Eevee",    kind: "gmax", type: "normal",   fact: "A giant fluffy Eevee — the fluffiest hug in the world!" }],
   143: [{ id: 10206, label: "Gigantamax Snorlax",  kind: "gmax", type: "normal",   fact: "So big a whole forest sprouts on its cozy belly!" }],
@@ -1352,7 +1354,8 @@ function startBattle(mine) {
     over: false, busy: false,
     tera: false, teraUsed: false,
     mega: false, megaUsed: false,
-    megaForm: (FORMS[mine.id] || []).find(f => f.kind === "mega") || null,
+    megaForms: (FORMS[mine.id] || []).filter(f => f.kind === "mega"),
+    megaForm: null,   // the Mega form picked this battle
   };
   document.getElementById("player-sprite").src = art(mine.id);
   document.getElementById("enemy-sprite").src = art(enemy.id);
@@ -1384,14 +1387,15 @@ function startBattle(mine) {
   tb.disabled = !battle.teraAvailable;
   tb.onclick = teraTransform;
   moves.appendChild(tb);
-  if (battle.megaForm) {
+  // One button per Mega form: Charizard gets "Mega X!" and "Mega Y!", others just "Mega!".
+  battle.megaForms.forEach(form => {
     const mb = document.createElement("button");
     mb.className = "move-btn mega-btn";
-    mb.id = "mega-btn";
-    mb.textContent = "⚡ Mega!";
-    mb.onclick = megaEvolve;
+    const letter = battle.megaForms.length > 1 ? " " + form.label.split(" ").pop() : "";
+    mb.textContent = `⚡ Mega${letter}!`;
+    mb.onclick = () => megaEvolve(form);
     moves.appendChild(mb);
-  }
+  });
   show("screen-battle");
 }
 
@@ -1456,9 +1460,10 @@ function teraTransform() {
 
 // Mega Evolution: a once-per-battle transform for Pokemon with a Mega form.
 // It swaps to the real mega sprite and boosts moves. Stacks with Terastallize.
-function megaEvolve() {
-  if (battle.over || battle.busy || battle.megaUsed || !battle.megaForm) return;
+function megaEvolve(form) {
+  if (battle.over || battle.busy || battle.megaUsed || !form) return;
   battle.megaUsed = true;
+  battle.megaForm = form;
   battle.busy = true;
   setMovesEnabled(false);
   const box = document.getElementById("player-box");
@@ -1523,8 +1528,7 @@ function setMovesEnabled(on) {
   document.querySelectorAll(".move-btn").forEach(b => b.disabled = !on);
   const tb = document.getElementById("tera-btn");
   if (tb && (battle.teraUsed || !battle.teraAvailable)) tb.disabled = true;
-  const mb = document.getElementById("mega-btn");
-  if (mb && battle.megaUsed) mb.disabled = true;
+  if (battle.megaUsed) document.querySelectorAll(".mega-btn").forEach(b => b.disabled = true);
 }
 
 function playerMove(label, lo, hi) {

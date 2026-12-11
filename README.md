@@ -17,6 +17,7 @@ self-contained HTML file, no install, no build step.
   **Terastallize** 💎: your Pokemon turns to shining crystal in its type color,
   wears a gem crown, and gets boosted moves. Pokemon with a Mega form can also
   **Mega Evolve** ⚡ mid-battle for an extra power boost.
+  Charizard can pick Mega Charizard X or Mega Charizard Y.
 - **Match** 🎴 — memory pairs using the Pokemon you've caught, in small (easy)
   or big grids.
 - **Pokedex** 📕 — everything you've caught, with duplicate badges. Tap a Pokemon for its type, a fun fact, its real size, and its evolution chain. Some
