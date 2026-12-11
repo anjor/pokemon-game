@@ -14,7 +14,8 @@ self-contained HTML file, no install, no build step.
 - **Battle** ⚔️ — turn-based battles with typed moves, kid-favored difficulty,
   and no penalties for losing. The wild Pokemon shows up first, so you can
   pick a type that beats it: water beats fire for a **super effective** hit.
-  Random tapping still loses about 1 battle in 4. Win twice with a Pokemon to evolve it, one
+  There is no "not very effective" penalty, so no matchup is harder than a
+  plain battle. Random tapping loses about 1 battle in 5. Win twice with a Pokemon to evolve it, one
   stage at a time (Dratini → Dragonair → Dragonite). Once per battle you can
   **Terastallize** 💎: your Pokemon turns to shining crystal in its type color,
   wears a gem crown, and gets boosted moves. Pokemon with a Mega form can also

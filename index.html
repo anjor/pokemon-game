@@ -995,33 +995,29 @@ const TYPE_EMOJI = {
 };
 const typeLabel = type => `${TYPE_EMOJI[type] || ""} ${type}`;
 
-// Kid-sized type chart for the types in this game. A move "beats" a type for
-// super-effective damage and is "blockedBy" a type for less. Immunities count as
-// blocked, so no move ever does zero.
-const TYPE_CHART = {
-  normal:   { beats: [],                                        blockedBy: ["rock", "steel", "ghost"] },
-  fire:     { beats: ["grass", "ice", "steel"],                 blockedBy: ["fire", "water", "rock", "dragon"] },
-  water:    { beats: ["fire", "ground", "rock"],                blockedBy: ["water", "grass", "dragon"] },
-  grass:    { beats: ["water", "ground", "rock"],               blockedBy: ["fire", "grass", "dragon", "steel"] },
-  electric: { beats: ["water"],                                 blockedBy: ["electric", "grass", "dragon", "ground"] },
-  ice:      { beats: ["grass", "ground", "dragon"],             blockedBy: ["fire", "water", "ice", "steel"] },
-  fighting: { beats: ["normal", "rock", "ice", "dark", "steel"], blockedBy: ["psychic", "fairy", "ghost"] },
-  ground:   { beats: ["fire", "electric", "rock", "steel"],     blockedBy: ["grass"] },
-  psychic:  { beats: ["fighting"],                              blockedBy: ["psychic", "steel", "dark"] },
-  rock:     { beats: ["fire", "ice"],                           blockedBy: ["fighting", "ground", "steel"] },
-  ghost:    { beats: ["psychic", "ghost"],                      blockedBy: ["dark", "normal"] },
-  dragon:   { beats: ["dragon"],                                blockedBy: ["steel", "fairy"] },
-  dark:     { beats: ["psychic", "ghost"],                      blockedBy: ["fighting", "dark", "fairy"] },
-  fairy:    { beats: ["fighting", "dragon", "dark"],            blockedBy: ["fire", "steel"] },
-  steel:    { beats: ["ice", "rock", "fairy"],                  blockedBy: ["fire", "water", "electric", "steel"] },
+// Kid-sized type chart: which types each move type is super effective against.
+// Bonus only, no "not very effective" penalty, so no matchup is ever harder than a
+// plain battle. That keeps a little kid's random tapping at or under the approved
+// ~25% loss rate in every matchup, while a big kid who picks well wins more.
+const BEATS = {
+  normal:   [],
+  fire:     ["grass", "ice", "steel"],
+  water:    ["fire", "ground", "rock"],
+  grass:    ["water", "ground", "rock"],
+  electric: ["water"],
+  ice:      ["grass", "ground", "dragon"],
+  fighting: ["normal", "rock", "ice", "dark", "steel"],
+  ground:   ["fire", "electric", "rock", "steel"],
+  psychic:  ["fighting"],
+  rock:     ["fire", "ice"],
+  ghost:    ["psychic", "ghost"],
+  dragon:   ["dragon"],
+  dark:     ["psychic", "ghost"],
+  fairy:    ["fighting", "dragon", "dark"],
+  steel:    ["ice", "rock", "fairy"],
 };
 const SUPER_EFFECTIVE = 1.5;
-// Simulated over 200k battles: random moves still lose ~25% (the approved rate, so a
-// little kid's game doesn't change); best move ~12%; a type that beats the foe ~3%.
-const NOT_VERY_EFFECTIVE = 0.9;
-const effectiveness = (moveType, foeType) =>
-  TYPE_CHART[moveType].beats.includes(foeType) ? SUPER_EFFECTIVE
-  : TYPE_CHART[moveType].blockedBy.includes(foeType) ? NOT_VERY_EFFECTIVE : 1;
+const effectiveness = (moveType, foeType) => BEATS[moveType].includes(foeType) ? SUPER_EFFECTIVE : 1;
 
 const TYPE_COLORS = {
   electric: ["#ffd54f", "#fff176"],
@@ -1210,13 +1206,15 @@ try {
 } catch (e) { /* corrupted or blocked storage — start fresh */ }
 
 // `dex` lists every species a trainer has ever owned, so evolving Charmander keeps
-// Charmander in the Pokedex. Older saves only have `caught`: rebuild from it, adding
-// the earlier stages of anything that can only come from evolving (Ivysaur means you
-// had a Bulbasaur). Safe to run on every load.
+// Charmander in the Pokedex. Older saves have no `dex`, so rebuild it from what the
+// save proves was owned: the collection, any Pokemon that won a battle (`wins`) or
+// took a form (`forms`), and the earlier stages of anything that can only come from
+// evolving (Ivysaur means you had a Bulbasaur). Safe to run on every load.
 const WILD = new Set([...POOL, ...RARES].map(p => p.id));
 function fillDex(profile) {
-  const dex = new Set([...(profile.dex || []), ...profile.caught]);
-  profile.caught.forEach(id => {
+  const proven = [...profile.caught, ...Object.keys(profile.wins || {}), ...Object.keys(profile.forms || {})].map(Number);
+  const dex = new Set([...(profile.dex || []), ...proven]);
+  proven.forEach(id => {
     for (let cur = id, prev; !WILD.has(cur) && (prev = evoPrev(cur)) !== null; cur = prev) dex.add(prev);
   });
   profile.dex = [...dex];
@@ -1427,7 +1425,9 @@ function uniqueCaught() {
 
 // The wild Pokemon shows up first, so a big kid can pick a type that beats it.
 function startBattlePick() {
-  nextFoe = rand(POOL);
+  const team = uniqueCaught();
+  // A kid with only one Pokemon has no choice, so never make it fight its twin.
+  nextFoe = rand(team.length === 1 ? POOL.filter(p => p.id !== team[0].id) : POOL);
   document.getElementById("foe-art").src = art(nextFoe.id);
   document.getElementById("foe-name").textContent = nextFoe.name;
   const badge = document.getElementById("foe-type");
@@ -1435,7 +1435,7 @@ function startBattlePick() {
   badge.style.background = TYPE_COLORS[nextFoe.type][0];
   const grid = document.getElementById("battle-picker");
   grid.innerHTML = "";
-  uniqueCaught().forEach(p => {
+  team.forEach(p => {
     const b = document.createElement("button");
     const wins = (me().wins || {})[p.id] || 0;
     const stars = EVOLUTIONS[p.id] ? `<span>${"⭐".repeat(wins) || "&nbsp;"}</span>` : "";
@@ -1571,7 +1571,7 @@ function megaEvolve(form) {
   const box = document.getElementById("player-box");
   const sprite = document.getElementById("player-sprite");
   const colors = TYPE_COLORS[battle.megaForm.type] || ["#f6d365", "#fb6f3c"];
-  setMsg(`⚡ ${battle.mine.name} is Mega Evolving! ⚡`);
+  setMsg(`⚡ ${byId(battle.mine.id).name} is Mega Evolving! ⚡`); // species name, not "Gigantamax ..."
   box.classList.add("evolving");
   later(() => {
     sprite.src = art(battle.megaForm.id);
@@ -1642,8 +1642,7 @@ function playerMove(label, lo, hi, type) {
   if (battle.tera) dmg *= 1.5;
   if (battle.mega) dmg *= 1.5;
   dmg = Math.round(dmg);
-  const verdict = eff > 1 ? " It's super effective! 💥" : eff < 1 ? " It's not very effective…" : "";
-  setMsg(`${battle.mine.name} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}${verdict}`);
+  setMsg(`${battle.mine.name} used ${label}!${battle.mega ? " ⚡" : ""}${battle.tera ? " 💎" : ""}${eff > 1 ? " It's super effective! 💥" : ""}`);
   const enemyBox = document.getElementById("enemy-box");
   const hit = eff > 1 ? "big-hit" : "hit";
   enemyBox.classList.add(hit);
@@ -1651,8 +1650,16 @@ function playerMove(label, lo, hi, type) {
   battle.enHP -= dmg;
   updateHP();
 
+  // A knockout counts the moment the foe hits 0, so tapping Home during the
+  // faint can't lose the win. If it evolves, hide Home now so the kid sees it.
+  if (battle.enHP <= 0) {
+    battle.over = true;
+    const evo = registerWin();
+    if (evo) document.getElementById("screen-battle").classList.add("cutscene");
+    return later(() => win(evo), 1000);
+  }
+
   later(() => {
-    if (battle.enHP <= 0) return win();
     const power = Math.random() < POWER_MOVE_CHANCE;
     const edmg = power ? randInt(26, 34) : randInt(12, 18);
     setMsg(power
@@ -1672,17 +1679,12 @@ function playerMove(label, lo, hi, type) {
   }, 1000);
 }
 
-function win() {
-  battle.over = true;
+function win(evo) {
   document.getElementById("enemy-box").classList.add("faint");
   setMsg(`${battle.enemy.name} fainted! You win! 🏆`);
   confetti();
   endBattleUI();
-  const evo = registerWin();
-  if (evo) {
-    document.getElementById("screen-battle").classList.add("cutscene");
-    later(() => playEvolution(evo), 1600);
-  }
+  if (evo) later(() => playEvolution(evo), 1600);
 }
 
 function lose() {
